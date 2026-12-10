@@ -1,0 +1,1590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Receipt Split</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#10141a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ReceiptSplit">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<style>
+  :root {
+    --bg: #10141a;
+    --card: #1a2029;
+    --card2: #222a36;
+    --text: #eef2f7;
+    --muted: #8b97a8;
+    --accent: #4fd1a5;
+    --accent-dark: #2ea583;
+    --danger: #e5636c;
+    --border: #2c3542;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    font-family: "Avenir Next", Avenir, "Helvetica Neue", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding-bottom: 90px;
+  }
+  header {
+    padding: 18px 16px 6px;
+    display: flex; align-items: baseline; justify-content: space-between;
+  }
+  header h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.3px; }
+  header h1 span { color: var(--accent); }
+  #reset-btn {
+    width: 100%; margin-top: 6px; background: none; border: 1.5px dashed var(--border); border-radius: 10px;
+    color: var(--danger); font-size: 14px; font-weight: 600; cursor: pointer; padding: 12px 14px;
+  }
+  #sync-note { margin-right: 0; }
+  .sync-join[hidden] { display: none; }
+  #sync-note { font-size: 11px; color: var(--muted); margin-right: 8px; }
+  #sync-note.bad { color: var(--danger); }
+  .sync-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .sync-row code {
+    flex: 1; min-width: 0; font-size: 17px; font-weight: 700; letter-spacing: 1px; padding: 10px 12px;
+    border-radius: 10px; background: var(--card2); border: 1px solid var(--border); color: var(--accent);
+    font-variant-numeric: tabular-nums; white-space: nowrap; overflow-x: auto;
+  }
+  #groups-row { display: flex; flex-direction: column; gap: 6px; }
+  .group-chip {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 12px; border-radius: 10px; border: 1.5px solid var(--border); background: var(--card2);
+    cursor: pointer; user-select: none; -webkit-user-select: none;
+  }
+  .group-chip.on { border-color: var(--accent); background: rgba(79, 209, 165, 0.12); }
+  .group-chip .g-label { font-size: 14px; font-weight: 600; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .group-chip .g-code { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .group-chip.on .g-code { color: var(--accent); }
+  .group-chip .g-x { color: var(--muted); font-size: 15px; padding: 2px 4px 2px 8px; flex: 0 0 auto; }
+  .group-chip .g-x:active { color: var(--danger); }
+  .group-chip .g-edit { color: var(--muted); font-size: 15px; padding: 2px 6px; flex: 0 0 auto; }
+  .group-chip.on .g-edit { color: var(--accent); }
+  #rename-form input { text-transform: none; }
+  #choice-sheet { position: fixed; inset: 0; z-index: 95; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; justify-content: center; }
+  #choice-sheet[hidden] { display: none; }
+  .sheet-box {
+    width: 100%; max-width: 560px; background: var(--card); border: 1px solid var(--border);
+    border-radius: 16px 16px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
+  }
+  .sheet-msg { font-size: 15px; line-height: 1.5; margin-bottom: 14px; }
+  .sheet-btns { display: flex; flex-direction: column; gap: 8px; }
+  .sheet-btns button { width: 100%; padding: 12px; font-size: 15px; border-radius: 10px; }
+  .sync-join { display: flex; gap: 8px; margin-bottom: 8px; }
+  .sync-join input {
+    flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--card2); color: var(--text); font-size: 15px; outline: none; text-transform: uppercase;
+  }
+  main { max-width: 560px; margin: 0 auto; padding: 8px 14px; display: flex; flex-direction: column; gap: 14px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px;
+  }
+  .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--muted); margin-bottom: 10px; }
+  .card h2 span { text-transform: none; letter-spacing: 0; }
+
+  /* People */
+  #people-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .person-chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 7px 12px; border-radius: 999px; font-size: 14px; font-weight: 600;
+    border: 1.5px solid var(--border); background: var(--card2); cursor: pointer;
+    user-select: none; -webkit-user-select: none;
+  }
+  .person-chip .dot { width: 10px; height: 10px; border-radius: 50%; }
+  .person-chip .x { color: var(--muted); font-weight: 400; margin-left: 2px; }
+  #add-person-form { display: flex; gap: 8px; margin-top: 10px; }
+  #add-person-form input {
+    flex: 1; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--card2); color: var(--text); font-size: 15px; outline: none;
+  }
+  button.primary {
+    background: var(--accent); color: #0b1310; border: none; border-radius: 10px;
+    padding: 10px 16px; font-size: 15px; font-weight: 700; cursor: pointer;
+  }
+  button.primary:active { background: var(--accent-dark); }
+  button.ghost {
+    background: none; border: 1.5px dashed var(--border); color: var(--muted);
+    border-radius: 10px; padding: 10px 14px; font-size: 14px; cursor: pointer;
+  }
+
+  /* Receipt tabs */
+  #receipt-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .tab {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 8px 13px; border-radius: 10px; font-size: 14px; font-weight: 600;
+    border: 1.5px solid var(--border); background: var(--card2); color: var(--muted);
+    cursor: pointer; user-select: none; -webkit-user-select: none;
+  }
+  .tab.on { background: var(--accent); color: #0b1310; border-color: transparent; }
+  .tab .x { font-weight: 400; opacity: 0.7; }
+  .tab.add { border-style: dashed; }
+
+  #receipt-name {
+    width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--card2); color: var(--text); font-size: 15px; font-weight: 600; outline: none;
+    margin-bottom: 10px;
+  }
+  .payer-label { font-size: 13px; color: var(--muted); margin: 2px 0 7px; }
+  #payer-row, #cur-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .cur-heading { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 12px 0 2px; }
+  .cur-heading:first-child { margin-top: 0; }
+
+  /* Receipt actions */
+  #photo-actions { display: flex; gap: 10px; }
+  #photo-actions label { flex: 1; text-align: center; }
+  #manual-add { width: 100%; margin-top: 10px; }
+  label.filebtn {
+    display: block; background: var(--accent); color: #0b1310; border-radius: 10px;
+    padding: 12px; font-size: 15px; font-weight: 700; cursor: pointer;
+  }
+  #status { font-size: 13px; color: var(--muted); margin-top: 10px; min-height: 17px; }
+  #status.error { color: var(--danger); }
+
+  /* Items */
+  .item { border-top: 1px solid var(--border); padding: 12px 0; }
+  .item:first-of-type { border-top: none; padding-top: 2px; }
+  .item-top { display: flex; align-items: center; gap: 8px; }
+  .item-name {
+    flex: 1; font-size: 15px; font-weight: 600; background: none; color: var(--text); outline: none; min-width: 0;
+    border: none; border-bottom: 1px dashed var(--border); padding-bottom: 2px;
+  }
+  .item-price {
+    width: 76px; text-align: right; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums;
+    background: none; color: var(--text); outline: none;
+    border: none; border-bottom: 1px dashed var(--border); padding-bottom: 2px;
+  }
+  .item-name:focus, .item-price:focus { border-bottom: 1.5px solid var(--accent); }
+  .edit-hint { font-size: 12px; color: var(--muted); margin: -4px 0 8px; }
+  .item-del { background: none; border: none; color: var(--muted); font-size: 17px; cursor: pointer; padding: 2px 4px; }
+  .item-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .assign-chip {
+    padding: 5px 11px; border-radius: 999px; font-size: 13px; font-weight: 600;
+    border: 1.5px solid var(--border); background: var(--card2); color: var(--muted); cursor: pointer;
+    user-select: none; -webkit-user-select: none; transition: transform .06s;
+  }
+  .assign-chip:active { transform: scale(0.94); }
+  .assign-chip.on { color: #0b1310; border-color: transparent; }
+  .assign-chip.everyone { border-style: dashed; }
+  .item.unassigned .item-chips::after {
+    content: "tap who had this"; font-size: 12px; color: var(--danger); align-self: center; margin-left: 4px;
+  }
+  .share-note { font-size: 12px; color: var(--muted); margin-top: 6px; }
+
+  /* Service charge & GST */
+  .tt-row { display: flex; gap: 10px; }
+  .tt-field { flex: 1; }
+  .tt-field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+  .tt-field input {
+    width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--card2); color: var(--text); font-size: 15px; outline: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .tip-btns { display: flex; gap: 6px; margin-top: 8px; }
+  .tip-btns button {
+    flex: 1; padding: 7px 0; font-size: 13px; font-weight: 600; border-radius: 8px;
+    border: 1.5px solid var(--border); background: var(--card2); color: var(--muted); cursor: pointer;
+  }
+  .tip-btns button.on { background: var(--accent); color: #0b1310; border-color: transparent; }
+
+  /* Totals & settlement */
+  .total-row { display: flex; justify-content: space-between; align-items: center; padding: 9px 0; border-top: 1px solid var(--border); }
+  .total-row:first-of-type { border-top: none; }
+  .total-row .who { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; }
+  .total-row .who .dot { width: 10px; height: 10px; border-radius: 50%; }
+  .total-row .amt { font-weight: 700; font-size: 16px; font-variant-numeric: tabular-nums; text-align: right; }
+  .total-row .amt.pos { color: var(--accent); }
+  .total-row .amt.neg { color: var(--danger); }
+  .total-row .detail { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .settle-row {
+    display: flex; align-items: center; justify-content: space-between;
+    background: var(--card2); border-radius: 10px; padding: 12px 14px; margin-top: 8px;
+    font-size: 15px; font-weight: 600;
+  }
+  .settle-row .amt { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .settle-row .arrow { color: var(--muted); margin: 0 8px; }
+  .warn { font-size: 13px; color: var(--danger); margin-top: 10px; }
+  .okline { font-size: 13px; color: var(--muted); margin-top: 10px; text-align: center; }
+  #receipt-check { font-size: 13px; margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--card2); color: var(--muted); line-height: 1.5; }
+  #receipt-check.ok b { color: var(--accent); }
+  #receipt-check.bad b { color: var(--danger); }
+  .empty-note { color: var(--muted); font-size: 14px; text-align: center; padding: 8px 0; }
+
+  /* Rotate overlay */
+  #rotate-overlay {
+    position: fixed; inset: 0; z-index: 90; background: #0b0e13;
+    flex-direction: column;
+  }
+  #rotate-stage {
+    flex: 1; position: relative; overflow: hidden; min-height: 0;
+    background: repeating-conic-gradient(#171d26 0% 25%, #10141a 0% 50%) 50% / 28px 28px;
+  }
+  #rotate-img {
+    position: absolute; top: 50%; left: 50%;
+    transform-origin: center center; will-change: transform;
+    max-width: none;
+  }
+  #rotate-controls { padding: 16px 18px calc(16px + env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--border); }
+  .rotate-hint { text-align: center; font-size: 14px; color: var(--text); margin-bottom: 12px; }
+  .rotate-fine { text-align: center; font-size: 11px; color: var(--muted); margin-top: 2px; text-transform: uppercase; letter-spacing: 1px; }
+  .rotate-btns { display: flex; gap: 10px; margin-bottom: 14px; }
+  .rotate-btns button {
+    flex: 1; padding: 12px; font-size: 16px; font-weight: 700; border-radius: 10px;
+    border: 1.5px solid var(--border); background: var(--card2); color: var(--text); cursor: pointer;
+  }
+  .rotate-btns button:active { background: var(--border); }
+  #rot-slider { width: 100%; accent-color: var(--accent); height: 28px; }
+  .rotate-actions { display: flex; gap: 10px; margin-top: 14px; }
+  .rotate-actions button { flex: 1; }
+</style>
+</head>
+<body>
+<div id="pin-gate" style="display:none; position:fixed; inset:0; background:var(--bg); z-index:100; align-items:center; justify-content:center;">
+  <div style="width:280px; text-align:center;">
+    <h1 style="font-size:24px; font-weight:700; margin-bottom:6px;">Receipt<span style="color:var(--accent)">Split</span></h1>
+    <p style="color:var(--muted); font-size:14px; margin-bottom:18px;">Enter the access PIN to continue</p>
+    <input id="pin-input" type="tel" inputmode="numeric" maxlength="8" placeholder="••••"
+      style="width:100%; text-align:center; letter-spacing:8px; font-size:24px; padding:12px; border-radius:12px; border:1px solid var(--border); background:var(--card2); color:var(--text); outline:none;">
+    <div id="pin-error" style="color:var(--danger); font-size:13px; min-height:18px; margin-top:8px;"></div>
+    <button id="pin-submit" class="primary" style="width:100%; margin-top:6px;">Unlock</button>
+  </div>
+</div>
+<div id="rotate-overlay" style="display:none;">
+  <div id="rotate-stage"><img id="rotate-img" alt="receipt preview"></div>
+  <div id="rotate-controls">
+    <div class="rotate-hint">Rotate so the receipt reads upright, then read it</div>
+    <div class="rotate-btns">
+      <button id="rot-left" type="button">↺ 90°</button>
+      <button id="rot-right" type="button">↻ 90°</button>
+    </div>
+    <input id="rot-slider" type="range" min="-180" max="180" value="0" step="1">
+    <div class="rotate-fine">fine tune tilt</div>
+    <div class="rotate-actions">
+      <button id="rot-cancel" class="ghost" type="button">Cancel</button>
+      <button id="rot-confirm" class="primary" type="button">Read receipt</button>
+    </div>
+  </div>
+</div>
+<div id="choice-sheet" hidden>
+  <div class="sheet-box">
+    <div id="choice-msg" class="sheet-msg"></div>
+    <div id="choice-btns" class="sheet-btns"></div>
+  </div>
+</div>
+<header>
+  <h1>Receipt<span>Split</span></h1>
+  <span id="sync-note"></span>
+</header>
+<main>
+
+  <section class="card" id="sync-card">
+    <h2>Groups <span>(same code on another phone = same bills)</span></h2>
+    <div id="groups-row"></div>
+    <form id="rename-form" class="sync-join" hidden style="margin-top:8px">
+      <input id="rename-input" type="text" placeholder="Group name, e.g. KL trip…" autocomplete="off" maxlength="30">
+      <button class="primary" type="submit">Save</button>
+      <button class="ghost" id="rename-cancel" type="button">Cancel</button>
+    </form>
+    <button class="ghost" id="new-group" type="button" style="width:100%; margin:10px 0 12px">+ New group (fresh code, no names, no bills)</button>
+    <div class="payer-label">This group's code — share it to invite people</div>
+    <div class="sync-row">
+      <code id="space-code">…</code>
+      <button class="ghost" id="copy-space" type="button">copy</button>
+      <button class="primary" id="share-space" type="button">share link</button>
+    </div>
+    <div class="sync-join">
+      <input id="join-input" type="text" placeholder="Enter a friend's code…" autocomplete="off" autocapitalize="characters" maxlength="20">
+      <button class="primary" id="join-btn" type="button">Join</button>
+    </div>
+    <button class="ghost" id="back-space" type="button" hidden style="width:100%; margin-bottom:8px"></button>
+  </section>
+
+  <section class="card">
+    <h2>Who's splitting</h2>
+    <div id="people-row"></div>
+    <form id="add-person-form">
+      <input id="person-name" type="text" placeholder="Add a name…" autocomplete="off" maxlength="20">
+      <button class="primary" type="submit">Add</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Receipts</h2>
+    <div id="receipt-tabs"></div>
+    <div id="receipt-body" hidden>
+      <input id="receipt-name" type="text" placeholder="Receipt name…" maxlength="40">
+      <div class="payer-label">Currency</div>
+      <div id="cur-row"></div>
+      <div id="cur-other" class="sync-join" hidden style="margin:-6px 0 12px">
+        <input id="cur-other-input" type="text" placeholder="Symbol, e.g. RM or ₹" maxlength="4" autocomplete="off">
+        <button class="primary" id="cur-other-set" type="button">Set</button>
+      </div>
+      <div class="payer-label">Who paid this bill?</div>
+      <div id="payer-row"></div>
+      <div id="photo-actions">
+        <label class="filebtn" for="photo-input">📷 Camera</label>
+        <input id="photo-input" type="file" accept="image/*" capture="environment" hidden>
+        <label class="filebtn" for="gallery-input">🖼️ Gallery</label>
+        <input id="gallery-input" type="file" accept="image/*" hidden>
+      </div>
+      <button class="ghost" id="manual-add">+ Add item by hand</button>
+      <div id="manual-form" class="sync-join" hidden style="margin-top:8px">
+        <input id="manual-name" type="text" placeholder="Item name" autocomplete="off" maxlength="60">
+        <input id="manual-price" type="text" inputmode="decimal" placeholder="0.00" style="flex:0 0 92px; text-align:right">
+        <button class="primary" id="manual-save" type="button">Add</button>
+      </div>
+    </div>
+    <div id="status"></div>
+  </section>
+
+  <section class="card" id="items-card" hidden>
+    <h2 id="items-title">Items</h2>
+    <div class="edit-hint">✏️ Tap any name or price to correct it · ✕ removes an item · missed one? use “+ Add item by hand”</div>
+    <div id="items-list"></div>
+  </section>
+
+  <section class="card" id="tt-card" hidden>
+    <h2>Charges &amp; adjustments <span>(this receipt, split by what each person ordered)</span></h2>
+    <div class="tt-row">
+      <div class="tt-field">
+        <label for="svc-input">Service charge</label>
+        <input id="svc-input" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
+        <div class="tip-btns" id="svc-btns">
+          <button data-pct="10">10%</button>
+          <button data-pct="0">none</button>
+        </div>
+      </div>
+      <div class="tt-field">
+        <label for="gst-input">GST</label>
+        <input id="gst-input" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
+        <div class="tip-btns" id="gst-btns">
+          <button data-pct="9">9%</button>
+          <button data-pct="8">8%</button>
+          <button data-pct="0">none</button>
+        </div>
+      </div>
+    </div>
+    <div class="tt-row" style="margin-top:12px">
+      <div class="tt-field">
+        <label for="disc-input">Discount ($ off, whole bill)</label>
+        <input id="disc-input" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
+      </div>
+      <div class="tt-field">
+        <label for="round-input">Rounding adj (±)</label>
+        <input id="round-input" type="number" inputmode="decimal" step="0.01" placeholder="0.00">
+        <div class="tip-btns" id="round-btns">
+          <button data-mode="auto">to 5¢</button>
+          <button data-mode="zero">0</button>
+        </div>
+      </div>
+    </div>
+    <div class="share-note" style="margin-top:8px">Leave at 0 for anything the restaurant doesn't apply. GST % is computed on food + service charge. Discounts and rounding are shared in the same proportion as the food.</div>
+    <div id="receipt-check"></div>
+  </section>
+
+  <section class="card" id="totals-card" hidden>
+    <h2>Across all receipts</h2>
+    <div id="totals-list"></div>
+    <div id="warnings"></div>
+  </section>
+
+  <section class="card" id="settle-card" hidden>
+    <h2>Settle up</h2>
+    <div id="settle-list"></div>
+  </section>
+
+  <button id="reset-btn" type="button">Start over — clear all bills in this group (names are kept)</button>
+  <div class="share-note" style="text-align:center; margin-top:14px">Receipts are read on your phone and bills are encrypted end-to-end; the sync server only keeps anonymous usage counts (app opens) to improve the app.</div>
+
+</main>
+<script src="config.js"></script>
+<script>
+"use strict";
+
+const COLORS = ["#4fd1a5","#e5a04f","#6ea8fe","#e57fb4","#b78afc","#f0d264","#6fd9e0","#e5636c"];
+const $ = (id) => document.getElementById(id);
+
+let state = { people: [], receipts: [], activeId: null };
+// person:  {id, name, color}
+// receipt: {id, name, payerId, items: [{id, name, cents, assigned: [personId]}], svc, gst}
+
+// Data lives on the phone (localStorage) AND on the Mac (/api/state), so a
+// phone reset or a second device can pull it back. Newest copy wins.
+// Sync code: each phone gets its own private code; the Mac keeps one data set per
+// code. Friends who enter the same code share the same bills.
+const SPACE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";  // no 0/O/1/I confusion
+function genSpace() {
+  // 12 symbols (3 blocks) — the code is also the encryption key, so make it hard to guess
+  let s = "";
+  for (let i = 0; i < 12; i++) {
+    s += SPACE_ALPHABET[Math.floor(Math.random() * SPACE_ALPHABET.length)];
+    if (i === 3 || i === 7) s += "-";
+  }
+  return s;
+}
+function getSpace() {
+  let s = null;
+  try { s = localStorage.getItem("rs-space"); } catch (e) {}
+  if (!s) {
+    s = genSpace();
+    try { localStorage.setItem("rs-space", s); } catch (e) {}
+  }
+  return s;
+}
+const pinHeaders = () => ({ "X-Access-Pin": localStorage.getItem("rs-pin") || "" });
+// Cloud version: the app is static (GitHub Pages); the encrypted drop box is a
+// Cloudflare Worker whose address lives in config.js (window.RS_API_BASE).
+const API_BASE = (window.RS_API_BASE || "").replace(/\/$/, "");
+const api = (path) => API_BASE + path;
+
+// --- end-to-end encryption: the group code is the key. The Mac only ever stores
+// ciphertext under a hash of the code, so it can't read bills or identify groups. ---
+const _te = new TextEncoder(), _td = new TextDecoder();
+const _keyCache = new Map();
+async function spaceKey(code) {
+  if (!window.crypto || !crypto.subtle) throw new Error("no-crypto");
+  if (_keyCache.has(code)) return _keyCache.get(code);
+  const base = await crypto.subtle.importKey("raw", _te.encode(code), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt: _te.encode("receipt-split-v1"), iterations: 150000, hash: "SHA-256" },
+    base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  _keyCache.set(code, key);
+  return key;
+}
+async function spaceId(code) {  // what the Mac sees instead of the code
+  const h = await crypto.subtle.digest("SHA-256", _te.encode("receipt-split-id:" + code));
+  return [...new Uint8Array(h)].slice(0, 16).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+function b64(u8) { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+function unb64(s) { const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+async function sealState(code, obj) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await spaceKey(code), _te.encode(JSON.stringify(obj)));
+  return { v: 1, iv: b64(iv), ct: b64(new Uint8Array(ct)) };
+}
+async function openState(code, env) {
+  try {
+    if (!env || env.v !== 1) return null;
+    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(env.iv) }, await spaceKey(code), unb64(env.ct));
+    const obj = JSON.parse(_td.decode(pt));
+    return (obj && Array.isArray(obj.people) && Array.isArray(obj.receipts)) ? obj : null;
+  } catch (e) { return null; }
+}
+// read a group from the Mac (decrypting). If an old readable copy exists under the raw
+// code, convert it to the encrypted format and delete the readable one.
+async function fetchSpace(code) {
+  if (!API_BASE) throw new Error("no-api");
+  const res = await fetch(api("/api/state?space=" + await spaceId(code)), { headers: pinHeaders() });
+  if (!res.ok) throw new Error("fetch");
+  const env = await res.json();
+  if (env && env.v === 1) return await openState(code, env);
+  return null;
+}
+async function putSpace(code, obj) {
+  if (!API_BASE) throw new Error("no-api");
+  const res = await fetch(api("/api/state?space=" + await spaceId(code)), {
+    method: "POST", headers: { ...pinHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(await sealState(code, obj)),
+  });
+  if (!res.ok) throw new Error("put");
+}
+
+let syncTimer = null;
+function save() {
+  state.updatedAt = Date.now();
+  try { localStorage.setItem("receipt-split", JSON.stringify(state)); } catch (e) {}
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(pushState, 800);
+}
+function setSync(text, bad) {
+  const el = $("sync-note");
+  if (!el) return;
+  el.textContent = text;
+  el.classList.toggle("bad", !!bad);
+}
+async function pushState() {
+  try {
+    await putSpace(getSpace(), state);
+    setSync("synced (encrypted) ✓");
+  } catch (e) {
+    setSync("saved on this phone only — sync unavailable", true);
+  }
+}
+async function pullState() {
+  try {
+    const srv = await fetchSpace(getSpace());
+    if (!srv) {
+      // nothing stored under this code yet — this phone's copy becomes the shared one
+      if (state.people.length || state.receipts.length || state.name) pushState();
+      else setSync("new group — nothing shared yet");
+      return;
+    }
+    const localTs = state.updatedAt || 0, srvTs = srv.updatedAt || 0;
+    const localEmpty = !state.people.length && !state.receipts.length && !state.name;
+    if (localEmpty || srvTs > localTs) {
+      state = srv;
+      try { localStorage.setItem("receipt-split", JSON.stringify(state)); } catch (e) {}
+      render();
+      setSync("loaded ✓");
+    } else if (localTs > srvTs) {
+      pushState();  // this phone has newer data — share it
+    } else {
+      setSync("in sync ✓");
+    }
+  } catch (e) {
+    setSync("sync unavailable — using data on this phone", true);
+  }
+}
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem("receipt-split"));
+    if (!s || !Array.isArray(s.people)) return;
+    if (Array.isArray(s.receipts)) { state = s; return; }
+    // migrate single-receipt versions
+    state = { people: s.people, receipts: [], activeId: null };
+    if (Array.isArray(s.items) && s.items.length) {
+      const r = {
+        id: uid(), name: s.restaurant || "Receipt 1", payerId: null,
+        items: s.items,
+        svc: s.svc != null ? s.svc : (s.tip != null ? s.tip : null),
+        gst: s.gst != null ? s.gst : (s.tax != null ? s.tax : null),
+      };
+      state.receipts.push(r);
+      state.activeId = r.id;
+    }
+  } catch (e) {}
+}
+const CURRENCIES = ["$", "S$", "RM", "฿", "Rp", "₩", "CN¥", "¥", "€", "£"];  // ₩ Korean won, CN¥ Chinese renminbi, ¥ Japanese yen
+const fmt = (cents, cur = "$") => (cents < 0 ? "-" : "") + cur + (Math.abs(cents) / 100).toFixed(2);
+const uid = () => Math.random().toString(36).slice(2, 9);
+const active = () => state.receipts.find(r => r.id === state.activeId) || null;
+
+/* ---------- people ---------- */
+function addPerson(name) {
+  name = name.trim();
+  if (!name) return;
+  if (state.people.some(p => p.name.toLowerCase() === name.toLowerCase())) return;
+  state.people.push({ id: uid(), name, color: COLORS[state.people.length % COLORS.length] });
+  save(); render();
+}
+function removePerson(id) {
+  state.people = state.people.filter(p => p.id !== id);
+  state.receipts.forEach(r => {
+    r.items.forEach(it => it.assigned = it.assigned.filter(a => a !== id));
+    if (r.payerId === id) r.payerId = null;
+  });
+  save(); render();
+}
+
+/* ---------- receipts ---------- */
+function addReceipt(name) {
+  const r = { id: uid(), name: name || `Receipt ${state.receipts.length + 1}`, payerId: null, items: [], svc: null, gst: null };
+  state.receipts.push(r);
+  state.activeId = r.id;
+  save(); render();
+  return r;
+}
+function deleteReceipt(id) {
+  state.receipts = state.receipts.filter(r => r.id !== id);
+  if (state.activeId === id) state.activeId = state.receipts.length ? state.receipts[state.receipts.length - 1].id : null;
+  save(); render();
+}
+
+/* ---------- items (on the active receipt) ---------- */
+function addItem(name, cents) {
+  const r = active() || addReceipt();
+  r.items.push({ id: uid(), name, cents, assigned: [] });
+  save(); render();
+}
+function toggleAssign(itemId, personId) {
+  const r = active(); if (!r) return;
+  const it = r.items.find(i => i.id === itemId); if (!it) return;
+  const i = it.assigned.indexOf(personId);
+  if (i >= 0) it.assigned.splice(i, 1); else it.assigned.push(personId);
+  save(); render();
+}
+function assignEveryone(itemId) {
+  const r = active(); if (!r) return;
+  const it = r.items.find(i => i.id === itemId); if (!it) return;
+  const all = state.people.map(p => p.id);
+  it.assigned = (it.assigned.length === all.length) ? [] : all;
+  save(); render();
+}
+
+/* ---------- math: per-receipt shares in cents, then cross-receipt settlement ---------- */
+function receiptTotals(r) {
+  const shares = {};
+  state.people.forEach(p => shares[p.id] = 0);
+  let assignedCents = 0, unassignedCents = 0;
+  for (const it of r.items) {
+    const eaters = it.assigned.filter(a => state.people.some(p => p.id === a));
+    if (eaters.length === 0) { unassignedCents += it.cents; continue; }
+    assignedCents += it.cents;
+    const base = Math.floor(it.cents / eaters.length);
+    let rem = it.cents - base * eaters.length;
+    eaters.forEach((pid, idx) => shares[pid] += base + (idx < rem ? 1 : 0));
+  }
+  const svcCents = Math.round((r.svc || 0) * 100);
+  const gstCents = Math.round((r.gst || 0) * 100);
+  const discCents = Math.round((r.disc || 0) * 100);
+  const roundCents = Math.round((r.round || 0) * 100);
+  // net add-ons: charges minus discount, plus signed rounding — may be negative
+  const extrasTotal = svcCents + gstCents - discCents + roundCents;
+  const extras = {};
+  let extrasAssigned = 0;
+  const order = state.people.map(p => p.id);
+  order.forEach(pid => {
+    const frac = assignedCents > 0 ? shares[pid] / assignedCents : 0;
+    extras[pid] = Math.floor(extrasTotal * frac);  // floor works for negatives too
+    extrasAssigned += extras[pid];
+  });
+  let leftover = (assignedCents > 0 ? extrasTotal : 0) - extrasAssigned;
+  const bySpend = [...order].sort((a, b) => shares[b] - shares[a]);
+  for (let i = 0; leftover > 0 && bySpend.length; i = (i + 1) % bySpend.length, leftover--) {
+    extras[bySpend[i]]++;
+  }
+  const grand = assignedCents + (assignedCents > 0 ? extrasTotal : 0);
+  return { shares, extras, assignedCents, unassignedCents, svcCents, gstCents, grand };
+}
+
+function computeAll() {
+  // bills in different currencies can't be netted against each other —
+  // group by currency and settle each group independently
+  const groups = {};
+  const warnings = [];
+  let anyAssigned = false;
+  for (const r of state.receipts) {
+    const cur = r.cur || "$";
+    if (!groups[cur]) {
+      groups[cur] = { cur, owed: {}, paid: {} };
+      state.people.forEach(p => { groups[cur].owed[p.id] = 0; groups[cur].paid[p.id] = 0; });
+    }
+    const g = groups[cur];
+    const t = receiptTotals(r);
+    if (t.assignedCents > 0) anyAssigned = true;
+    state.people.forEach(p => g.owed[p.id] += (t.shares[p.id] || 0) + (t.extras[p.id] || 0));
+    if (t.unassignedCents > 0) warnings.push(`“${r.name}”: ${fmt(t.unassignedCents, cur)} of items not assigned to anyone`);
+    if (t.grand > 0) {
+      if (r.payerId && state.people.some(p => p.id === r.payerId)) g.paid[r.payerId] += t.grand;
+      else warnings.push(`“${r.name}”: no payer selected — can't settle this bill`);
+    }
+  }
+  for (const g of Object.values(groups)) {
+    const nets = state.people.map(p => ({ p, net: g.paid[p.id] - g.owed[p.id] }));
+    const creditors = nets.filter(n => n.net > 0).map(n => ({ ...n })).sort((a, b) => b.net - a.net);
+    const debtors = nets.filter(n => n.net < 0).map(n => ({ ...n, net: -n.net })).sort((a, b) => b.net - a.net);
+    g.transfers = [];
+    let ci = 0;
+    for (const d of debtors) {
+      let remaining = d.net;
+      while (remaining > 0 && ci < creditors.length) {
+        const c = creditors[ci];
+        const pay = Math.min(remaining, c.net);
+        if (pay > 0) g.transfers.push({ from: d.p, to: c.p, cents: pay, cur: g.cur });
+        remaining -= pay;
+        c.net -= pay;
+        if (c.net === 0) ci++;
+      }
+    }
+  }
+  return { groups, warnings, anyAssigned };
+}
+
+/* ---------- receipt photo: OCR on the phone (Tesseract.js, free, no server) ---------- */
+const TESS_URL = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+let _tessWorker = null, _tessLoading = null;
+function loadScript(src) {
+  return new Promise((ok, bad) => {
+    if (document.querySelector(`script[src="${src}"]`)) return ok();
+    const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => bad(new Error("script")); document.head.appendChild(s);
+  });
+}
+async function getOcrWorker(status) {
+  if (_tessWorker) return _tessWorker;
+  if (!_tessLoading) _tessLoading = (async () => {
+    status.textContent = "Loading the receipt reader (first time only, a few MB)…";
+    await loadScript(TESS_URL);
+    const w = await Tesseract.createWorker("eng", 1, {
+      langPath: "https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int",
+      logger: (m) => {
+        if (m.status === "loading language traineddata" && m.progress < 1) status.textContent = `Downloading reader… ${Math.round(m.progress * 100)}%`;
+        else if (m.status === "recognizing text") status.textContent = `Reading the receipt… ${Math.round(m.progress * 100)}%`;
+      },
+    });
+    await w.setParameters({ preserve_interword_spaces: "1" });
+    _tessWorker = w;
+    return w;
+  })().catch(e => { _tessLoading = null; throw e; });
+  return _tessLoading;
+}
+// upscale + grayscale + contrast so small receipt print reads better
+function prepImage(dataUrl) {
+  return new Promise((ok, bad) => {
+    const img = new Image();
+    img.onload = () => {
+      const target = 1800;
+      const scale = Math.max(1, Math.min(2.5, target / img.width));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+      const g = c.getContext("2d");
+      g.imageSmoothingQuality = "high";
+      g.drawImage(img, 0, 0, c.width, c.height);
+      const d = g.getImageData(0, 0, c.width, c.height), p = d.data;
+      let min = 255, max = 0;
+      for (let i = 0; i < p.length; i += 4) { const y = (p[i] * 299 + p[i + 1] * 587 + p[i + 2] * 114) / 1000; p[i] = y; if (y < min) min = y; if (y > max) max = y; }
+      const range = Math.max(1, max - min);
+      for (let i = 0; i < p.length; i += 4) { const y = Math.min(255, Math.max(0, ((p[i] - min) / range) * 255)); p[i] = p[i + 1] = p[i + 2] = y; }
+      g.putImageData(d, 0, 0);
+      ok(c);
+    };
+    img.onerror = () => bad(new Error("image"));
+    img.src = dataUrl;
+  });
+}
+// receipts OCR as fragments (name / price columns) — merge fragments whose
+// vertical centres are close into one text row, left to right (same as the Mac version)
+function groupRows(words) {
+  if (!words.length) return [];
+  const hs = words.map(w => w.bbox.y1 - w.bbox.y0).sort((a, b) => a - b);
+  const tol = Math.max(hs[Math.floor(hs.length / 2)] * 0.6, 3);
+  const rows = [];
+  words.slice().sort((a, b) => (a.bbox.y0 + a.bbox.y1) - (b.bbox.y0 + b.bbox.y1)).forEach(w => {
+    const yc = (w.bbox.y0 + w.bbox.y1) / 2;
+    const row = rows.find(r => Math.abs(r.yc - yc) < tol);
+    if (row) row.parts.push(w); else rows.push({ yc, parts: [w] });
+  });
+  return rows.map(r => r.parts.sort((a, b) => a.bbox.x0 - b.bbox.x0).map(w => w.text).join(" "));
+}
+const PRICE_RE = /([(\-])?\s*\$?\s*(\d{1,3}(?:,\d{3})*|\d{1,4})[.,](\d{2})\s*\)?\s*[A-Za-z*#]?\s*$/;
+const QTY_RE = /^(\d{1,2})\s*[xX]?\s+(.+)$/;
+const SKIP_RE = /^(cash|change|visa|master(card)?|amex|nets|paynow|tender(ed)?|balance|rounding|invoice|receipt|cashier|order|deposit)\b/i;
+const PRICE_ONLY_RE = /^\s*[(\-]?\s*\$?\s*\d{1,4}[.,]\d{2}\s*\)?\s*[A-Za-z*#]?\s*$/;
+const SUBTOTAL_RE = /sub\s*-?\s*total|sub\s*ttl/i;
+const SVC_RE = /^(svc|sve|svo|srv|serv(ice)?|s\.?\s?c\.?)\b/i;  // sve/svo: common OCR misreads of "svc"
+const GST_RE = /\bgst\b|\bvat\b|\btax\b/i;
+const TOTAL_RE = /\btotal\b|amount\s*due|grand/i;
+const DISCOUNT_RE = /disc(ount)?\b|\bless\b|rebate|promo|voucher|member/i;
+const ROUNDING_RE = /round/i;
+const titleCase = (s) => s.toLowerCase().replace(/(^|[\s(\/-])(\S)/g, (m, a, b) => a + b.toUpperCase());
+function parseLines(lines) {
+  lines = lines.map(l => l.replace(/[|_]+/g, " ").trim()).filter(Boolean);
+  const result = { restaurant: null, items: [], subtotal: null, service_charge: null, gst: null, discount: null, rounding: null, total: null, engine: "tesseract" };
+  if (lines.length) result.restaurant = PRICE_RE.test(lines[0]) ? null : lines[0].slice(0, 40);
+  const merged = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line && !PRICE_RE.test(line) && i + 1 < lines.length && PRICE_ONLY_RE.test(lines[i + 1])) { merged.push(line + " " + lines[i + 1].trim()); i++; }
+    else merged.push(line);
+  }
+  for (const line of merged) {
+    const m = PRICE_RE.exec(line);
+    if (!m) continue;
+    const price = parseFloat(m[2].replace(/,/g, "") + "." + m[3]) * (m[1] ? -1 : 1);
+    let label = line.slice(0, m.index).replace(/^[\s.\-:*$]+|[\s.\-:*$]+$/g, "");
+    label = label.replace(/(@\s*)?\$?\d{1,4}[.,]\d{2}\s*$/, "").replace(/^[\s.\-:*@$]+|[\s.\-:*@$]+$/g, "");
+    if (!label) continue;
+    if (SUBTOTAL_RE.test(label)) result.subtotal = price;
+    else if (SVC_RE.test(label) && label.length < 24) result.service_charge = price;
+    else if (GST_RE.test(label)) result.gst = price;
+    else if (ROUNDING_RE.test(label) && label.length < 24) result.rounding = price;
+    else if (DISCOUNT_RE.test(label) && label.length < 32) result.discount = (result.discount || 0) + Math.abs(price);
+    else if (TOTAL_RE.test(label)) result.total = price;
+    else if (SKIP_RE.test(label)) continue;
+    else {
+      let qty = 1, name = label;
+      const qm = QTY_RE.exec(label);
+      if (qm) { qty = parseInt(qm[1], 10); name = qm[2].trim(); }
+      result.items.push({ name: titleCase(name), quantity: qty, price });
+    }
+  }
+  return result;
+}
+async function ocrReceipt(dataUrl, status) {
+  const worker = await getOcrWorker(status);
+  const canvas = await prepImage(dataUrl);
+  status.textContent = "Reading the receipt…";
+  const { data } = await worker.recognize(canvas);
+  const words = (data.words || []).filter(w => w.text && w.text.trim() && w.confidence > 25);
+  const lines = groupRows(words);
+  console.log("--- OCR lines ---\n" + lines.join("\n"));
+  return parseLines(lines);
+}
+
+// entry point from camera/gallery — show the rotate step first, then parse
+function handlePhoto(file) {
+  openRotate(file);
+}
+
+async function parseDataUrl(dataUrl) {
+  const status = $("status");
+  status.classList.remove("error");
+  status.textContent = "Reading the receipt… (a few seconds)";
+  try {
+    let data;
+    try { data = await ocrReceipt(dataUrl, status); }
+    catch (e) { throw new Error("Couldn't read the receipt on this phone (the reader needs internet the first time). You can still add items by hand."); }
+    if (!data.items.length) throw new Error("No prices found in the photo — try a sharper, straighter shot, or add items by hand.");
+    const r = active() || addReceipt();
+    if (data.restaurant && (r.name.startsWith("Receipt ") || !r.name)) r.name = data.restaurant;
+    for (const item of data.items || []) {
+      const name = item.quantity > 1 ? `${item.quantity}× ${item.name}` : item.name;
+      r.items.push({ id: uid(), name, cents: Math.round(item.price * 100), assigned: [] });
+    }
+    if (data.service_charge != null) r.svc = data.service_charge;
+    if (data.gst != null) r.gst = data.gst;
+    if (data.discount != null) r.disc = data.discount;
+    if (data.rounding != null) r.round = data.rounding;
+    if (data.total != null) r.printedTotal = data.total;
+    save(); render();
+    status.textContent = `Found ${data.items.length} items${data.restaurant ? " from " + data.restaurant : ""}. Check prices, then tap names on each item.`;
+  } catch (err) {
+    status.classList.add("error");
+    status.textContent = err.message;
+  }
+}
+
+/* ---------- rotate preview ---------- */
+let rotateAngle = 0;
+function normAngle(a) { a = ((a % 360) + 360) % 360; return a > 180 ? a - 360 : a; }
+
+function openRotate(file) {
+  rotateAngle = 0;
+  const img = $("rotate-img");
+  img.onload = () => {
+    $("rotate-overlay").style.display = "flex";  // show first so the stage has real dimensions
+    requestAnimationFrame(applyRotatePreview);
+  };
+  img.onerror = () => {
+    $("status").classList.add("error");
+    $("status").textContent = "Couldn't read that image.";
+  };
+  if (img.src && img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
+  img.src = URL.createObjectURL(file);
+  $("rot-slider").value = 0;
+}
+function applyRotatePreview() {
+  // scale the rotated image to fit the stage
+  const img = $("rotate-img");
+  const stage = $("rotate-stage");
+  const rad = rotateAngle * Math.PI / 180;
+  const w = img.naturalWidth, h = img.naturalHeight;
+  const bw = Math.abs(w * Math.cos(rad)) + Math.abs(h * Math.sin(rad));
+  const bh = Math.abs(w * Math.sin(rad)) + Math.abs(h * Math.cos(rad));
+  const fit = Math.min(stage.clientWidth / bw, stage.clientHeight / bh, 1);
+  img.style.transform = `translate(-50%, -50%) rotate(${rotateAngle}deg) scale(${fit})`;
+}
+function rasterizeRotated(imgEl, angleDeg, maxEdge) {
+  const w = imgEl.naturalWidth, h = imgEl.naturalHeight;
+  const rad = angleDeg * Math.PI / 180;
+  const cos = Math.abs(Math.cos(rad)), sin = Math.abs(Math.sin(rad));
+  const bw = w * cos + h * sin, bh = w * sin + h * cos;
+  const scale = Math.min(1, maxEdge / Math.max(bw, bh));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bw * scale);
+  canvas.height = Math.round(bh * scale);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#ffffff";  // fill the corners exposed by rotation
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.rotate(rad);
+  ctx.scale(scale, scale);
+  ctx.drawImage(imgEl, -w / 2, -h / 2);
+  return canvas.toDataURL("image/jpeg", 0.85);
+}
+function closeRotate() {
+  const img = $("rotate-img");
+  if (img.src && img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
+  img.removeAttribute("src");
+  $("rotate-overlay").style.display = "none";
+}
+
+/* ---------- render ---------- */
+function render() {
+  // people
+  const row = $("people-row");
+  row.innerHTML = "";
+  state.people.forEach(p => {
+    const chip = document.createElement("span");
+    chip.className = "person-chip";
+    chip.innerHTML = `<span class="dot" style="background:${p.color}"></span>${escapeHtml(p.name)}<span class="x">✕</span>`;
+    chip.onclick = async () => {
+      const pick = await askChoice(`Remove ${p.name} from this group? Their shares on existing bills will be cleared.`,
+        [{ label: `Remove ${p.name}`, cls: "primary", value: "yes" }, { label: "Cancel", cls: "ghost", value: "no" }]);
+      if (pick === "yes") removePerson(p.id);
+    };
+    row.appendChild(chip);
+  });
+  if (!state.people.length) row.innerHTML = '<span class="empty-note">Add everyone first</span>';
+
+  // receipt tabs
+  const tabs = $("receipt-tabs");
+  tabs.innerHTML = "";
+  state.receipts.forEach(r => {
+    const t = document.createElement("span");
+    t.className = "tab" + (r.id === state.activeId ? " on" : "");
+    t.innerHTML = `${escapeHtml(r.name)} <span class="x">✕</span>`;
+    t.onclick = async (e) => {
+      if (e.target.classList.contains("x")) {
+        const pick = await askChoice(`Delete the bill “${r.name}” and all its items?`,
+          [{ label: "Delete bill", cls: "primary", value: "yes" }, { label: "Cancel", cls: "ghost", value: "no" }]);
+        if (pick === "yes") deleteReceipt(r.id);
+      } else {
+        state.activeId = r.id; save(); render();
+      }
+    };
+    tabs.appendChild(t);
+  });
+  const addTab = document.createElement("span");
+  addTab.className = "tab add";
+  addTab.textContent = "+ New receipt";
+  addTab.onclick = () => addReceipt();
+  tabs.appendChild(addTab);
+
+  const r = active();
+  $("receipt-body").hidden = !r;
+
+  if (r) {
+    const nameIn = $("receipt-name");
+    if (document.activeElement !== nameIn) nameIn.value = r.name;
+
+    // currency chips
+    const curRow = $("cur-row");
+    curRow.innerHTML = "";
+    const curNow = r.cur || "$";
+    const curList = CURRENCIES.includes(curNow) ? CURRENCIES : [curNow, ...CURRENCIES];
+    curList.forEach(cur => {
+      const c = document.createElement("span");
+      const on = cur === curNow;
+      c.className = "assign-chip" + (on ? " on" : "");
+      if (on) c.style.background = "var(--accent)";
+      c.textContent = cur;
+      c.onclick = () => { r.cur = cur; save(); render(); };
+      curRow.appendChild(c);
+    });
+    const other = document.createElement("span");
+    other.className = "assign-chip everyone";
+    other.textContent = "other…";
+    other.onclick = () => { const f = $("cur-other"); f.hidden = !f.hidden; if (!f.hidden) $("cur-other-input").focus(); };
+    curRow.appendChild(other);
+
+    // payer chips
+    const payerRow = $("payer-row");
+    payerRow.innerHTML = "";
+    state.people.forEach(p => {
+      const c = document.createElement("span");
+      const on = r.payerId === p.id;
+      c.className = "assign-chip" + (on ? " on" : "");
+      if (on) c.style.background = p.color;
+      c.textContent = p.name;
+      c.onclick = () => { r.payerId = on ? null : p.id; save(); render(); };
+      payerRow.appendChild(c);
+    });
+    if (!state.people.length) payerRow.innerHTML = '<span class="empty-note">Add people above first</span>';
+  }
+
+  // items of active receipt
+  const itemsCard = $("items-card");
+  const list = $("items-list");
+  itemsCard.hidden = !r || r.items.length === 0;
+  list.innerHTML = "";
+  if (r) {
+    $("items-title").textContent = `${r.name} — tap who ate or drank each item`;
+    r.items.forEach(it => {
+      const div = document.createElement("div");
+      const validAssigned = it.assigned.filter(a => state.people.some(p => p.id === a));
+      div.className = "item" + (validAssigned.length === 0 ? " unassigned" : "");
+      const top = document.createElement("div");
+      top.className = "item-top";
+
+      const nameIn = document.createElement("input");
+      nameIn.className = "item-name"; nameIn.value = it.name;
+      nameIn.onchange = () => { it.name = nameIn.value; save(); };
+
+      const priceIn = document.createElement("input");
+      priceIn.className = "item-price"; priceIn.type = "text"; priceIn.inputMode = "decimal";
+      priceIn.value = (it.cents / 100).toFixed(2);
+      priceIn.onchange = () => {
+        const v = parseFloat(priceIn.value.replace(/[^0-9.\-]/g, ""));
+        if (!isNaN(v)) it.cents = Math.round(v * 100);
+        save(); render();
+      };
+
+      const del = document.createElement("button");
+      del.className = "item-del"; del.textContent = "✕";
+      del.onclick = () => { r.items = r.items.filter(x => x.id !== it.id); save(); render(); };
+
+      top.append(nameIn, priceIn, del);
+      div.appendChild(top);
+
+      const chips = document.createElement("div");
+      chips.className = "item-chips";
+      state.people.forEach(p => {
+        const c = document.createElement("span");
+        const on = it.assigned.includes(p.id);
+        c.className = "assign-chip" + (on ? " on" : "");
+        if (on) c.style.background = p.color;
+        c.textContent = p.name;
+        c.onclick = () => toggleAssign(it.id, p.id);
+        chips.appendChild(c);
+      });
+      if (state.people.length > 1) {
+        const ev = document.createElement("span");
+        ev.className = "assign-chip everyone";
+        ev.textContent = "everyone";
+        ev.onclick = () => assignEveryone(it.id);
+        chips.appendChild(ev);
+      }
+      div.appendChild(chips);
+
+      if (validAssigned.length > 1) {
+        const note = document.createElement("div");
+        note.className = "share-note";
+        note.textContent = `shared ${validAssigned.length} ways · ${fmt(Math.round(it.cents / validAssigned.length), r.cur || "$")} each`;
+        div.appendChild(note);
+      }
+      list.appendChild(div);
+    });
+  }
+
+  // service charge & GST of active receipt
+  $("tt-card").hidden = !r || r.items.length === 0;
+  if (r) {
+    const fields = [["svc-input", r.svc], ["gst-input", r.gst], ["disc-input", r.disc], ["round-input", r.round]];
+    for (const [id, val] of fields) {
+      const el = $(id);
+      if (document.activeElement !== el) el.value = val != null ? val.toFixed(2) : "";
+    }
+    // checksum: does items + charges reproduce the printed total?
+    const itemsAll = r.items.reduce((s, i) => s + i.cents, 0);
+    const svcC = Math.round((r.svc || 0) * 100), gstC = Math.round((r.gst || 0) * 100);
+    const discC = Math.round((r.disc || 0) * 100), roundC = Math.round((r.round || 0) * 100);
+    const computed = itemsAll + svcC + gstC - discC + roundC;
+    const cur = r.cur || "$";
+    const chk = $("receipt-check");
+    let html = `This receipt: items ${fmt(itemsAll, cur)}`;
+    if (svcC) html += ` + service ${fmt(svcC, cur)}`;
+    if (gstC) html += ` + GST ${fmt(gstC, cur)}`;
+    if (discC) html += ` − discount ${fmt(discC, cur)}`;
+    if (roundC) html += ` ${roundC > 0 ? "+" : "−"} rounding ${fmt(Math.abs(roundC), cur)}`;
+    html += ` = <b>${fmt(computed, cur)}</b>`;
+    if (r.printedTotal != null) {
+      const printed = Math.round(r.printedTotal * 100);
+      if (printed === computed) {
+        chk.className = "ok";
+        html += ` — ✓ matches the total printed on the receipt`;
+      } else {
+        chk.className = "bad";
+        const diff = computed - printed;
+        html += `<br>⚠️ the receipt printed <b>${fmt(printed, cur)}</b> — the app is ${fmt(Math.abs(diff), cur)} ${diff > 0 ? "over" : "under"}. Check for a misread price, a duplicated/missing item, or a discount that wasn't captured.`;
+      }
+    }
+    chk.innerHTML = html;
+  }
+
+  // totals & settlement across all receipts, grouped by currency
+  const all = computeAll();
+  const groupList = Object.values(all.groups).filter(g =>
+    state.people.some(p => (g.owed[p.id] || 0) !== 0 || (g.paid[p.id] || 0) !== 0));
+  const multiCur = groupList.length > 1;
+  const totalsCard = $("totals-card");
+  totalsCard.hidden = !(state.people.length && all.anyAssigned);
+  if (!totalsCard.hidden) {
+    const tl = $("totals-list");
+    tl.innerHTML = "";
+    groupList.forEach(g => {
+      if (multiCur) {
+        const h = document.createElement("div");
+        h.className = "cur-heading";
+        h.textContent = `Bills in ${g.cur}`;
+        tl.appendChild(h);
+      }
+      state.people.forEach(p => {
+        const o = g.owed[p.id] || 0, pd = g.paid[p.id] || 0;
+        if (o === 0 && pd === 0) return;
+        const net = pd - o;
+        const rowEl = document.createElement("div");
+        rowEl.className = "total-row";
+        rowEl.innerHTML =
+          `<div><div class="who"><span class="dot" style="background:${p.color}"></span>${escapeHtml(p.name)}</div>` +
+          `<div class="detail">ate/drank ${fmt(o, g.cur)} · paid ${fmt(pd, g.cur)}</div></div>` +
+          `<div class="amt ${net > 0 ? "pos" : net < 0 ? "neg" : ""}">${net === 0 ? "settled" : (net > 0 ? "gets back " : "owes ") + fmt(Math.abs(net), g.cur)}</div>`;
+        tl.appendChild(rowEl);
+      });
+    });
+    const w = $("warnings");
+    w.innerHTML = "";
+    all.warnings.forEach(msg => {
+      const d = document.createElement("div");
+      d.className = "warn";
+      d.textContent = "⚠️ " + msg;
+      w.appendChild(d);
+    });
+    if (!all.warnings.length) {
+      const totals = groupList.map(g => fmt(state.people.reduce((s, p) => s + g.owed[p.id], 0), g.cur));
+      const d = document.createElement("div");
+      d.className = "okline";
+      d.textContent = `${state.receipts.length} receipt${state.receipts.length > 1 ? "s" : ""} · everything assigned · total ${totals.join(" + ")}`;
+      w.appendChild(d);
+    }
+  }
+
+  const allTransfers = groupList.flatMap(g => g.transfers);
+  const settleCard = $("settle-card");
+  settleCard.hidden = totalsCard.hidden || allTransfers.length === 0;
+  if (!settleCard.hidden) {
+    const sl = $("settle-list");
+    sl.innerHTML = "";
+    groupList.forEach(g => {
+      if (!g.transfers.length) return;
+      if (multiCur) {
+        const h = document.createElement("div");
+        h.className = "cur-heading";
+        h.textContent = `In ${g.cur}`;
+        sl.appendChild(h);
+      }
+      g.transfers.forEach(t => {
+        const d = document.createElement("div");
+        d.className = "settle-row";
+        d.innerHTML =
+          `<span><span style="color:${t.from.color}">●</span> ${escapeHtml(t.from.name)}` +
+          `<span class="arrow">pays →</span>` +
+          `<span style="color:${t.to.color}">●</span> ${escapeHtml(t.to.name)}</span>` +
+          `<span class="amt">${fmt(t.cents, t.cur)}</span>`;
+        sl.appendChild(d);
+      });
+    });
+  }
+
+  renderSpace();  // keep the group label (names) current
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+/* ---------- wiring ---------- */
+$("add-person-form").onsubmit = (e) => {
+  e.preventDefault();
+  addPerson($("person-name").value);
+  $("person-name").value = "";
+  $("person-name").focus();
+};
+$("cur-other-set").onclick = () => {
+  const r = active(); if (!r) return;
+  const sym = $("cur-other-input").value.trim().slice(0, 4);
+  if (!sym) { $("cur-other-input").focus(); return; }
+  r.cur = sym; $("cur-other").hidden = true; $("cur-other-input").value = "";
+  save(); render();
+};
+$("cur-other-input").onkeydown = (e) => { if (e.key === "Enter") $("cur-other-set").click(); };
+$("receipt-name").onchange = (e) => {
+  const r = active(); if (!r) return;
+  r.name = e.target.value.trim() || "Receipt";
+  save(); render();
+};
+$("photo-input").onchange = (e) => {
+  if (e.target.files[0]) handlePhoto(e.target.files[0]);
+  e.target.value = "";
+};
+$("gallery-input").onchange = (e) => {
+  if (e.target.files[0]) handlePhoto(e.target.files[0]);
+  e.target.value = "";
+};
+$("rot-left").onclick = () => {
+  rotateAngle = normAngle(rotateAngle - 90); $("rot-slider").value = rotateAngle; applyRotatePreview();
+};
+$("rot-right").onclick = () => {
+  rotateAngle = normAngle(rotateAngle + 90); $("rot-slider").value = rotateAngle; applyRotatePreview();
+};
+$("rot-slider").oninput = (e) => { rotateAngle = parseInt(e.target.value, 10) || 0; applyRotatePreview(); };
+$("rot-cancel").onclick = () => closeRotate();
+$("rot-confirm").onclick = async () => {
+  const dataUrl = rasterizeRotated($("rotate-img"), rotateAngle, 2000);
+  closeRotate();
+  await parseDataUrl(dataUrl);
+};
+$("manual-add").onclick = () => {
+  const f = $("manual-form");
+  f.hidden = !f.hidden;
+  if (!f.hidden) $("manual-name").focus();
+};
+function manualSave() {
+  const name = $("manual-name").value.trim();
+  const price = parseFloat(($("manual-price").value || "").replace(/[^0-9.\-]/g, ""));
+  if (!name) { $("manual-name").focus(); return; }
+  if (isNaN(price)) { $("manual-price").focus(); return; }
+  addItem(name, Math.round(price * 100));
+  $("manual-name").value = ""; $("manual-price").value = "";
+  $("manual-name").focus();
+}
+$("manual-save").onclick = manualSave;
+$("manual-price").onkeydown = (e) => { if (e.key === "Enter") manualSave(); };
+$("manual-name").onkeydown = (e) => { if (e.key === "Enter") $("manual-price").focus(); };
+$("svc-input").onchange = (e) => {
+  const r = active(); if (!r) return;
+  r.svc = parseFloat(e.target.value) || 0; save(); render();
+  document.querySelectorAll("#svc-btns button").forEach(b => b.classList.remove("on"));
+};
+$("gst-input").onchange = (e) => {
+  const r = active(); if (!r) return;
+  r.gst = parseFloat(e.target.value) || 0; save(); render();
+  document.querySelectorAll("#gst-btns button").forEach(b => b.classList.remove("on"));
+};
+$("disc-input").onchange = (e) => {
+  const r = active(); if (!r) return;
+  r.disc = Math.abs(parseFloat(e.target.value) || 0); save(); render();
+};
+$("round-input").onchange = (e) => {
+  const r = active(); if (!r) return;
+  r.round = parseFloat(e.target.value) || 0; save(); render();
+  document.querySelectorAll("#round-btns button").forEach(b => b.classList.remove("on"));
+};
+document.querySelectorAll("#round-btns button").forEach(btn => {
+  btn.onclick = () => {
+    const r = active(); if (!r) return;
+    if (btn.dataset.mode === "zero") {
+      r.round = 0;
+    } else {
+      // adjust so the bill total lands on the nearest 5 cents
+      const base = r.items.reduce((s, i) => s + i.cents, 0)
+        + Math.round((r.svc || 0) * 100) + Math.round((r.gst || 0) * 100)
+        - Math.round((r.disc || 0) * 100);
+      r.round = (Math.round(base / 5) * 5 - base) / 100;
+    }
+    save(); render();
+    document.querySelectorAll("#round-btns button").forEach(b => b.classList.toggle("on", b === btn));
+  };
+});
+document.querySelectorAll("#svc-btns button").forEach(btn => {
+  btn.onclick = () => {
+    const r = active(); if (!r) return;
+    const pct = parseFloat(btn.dataset.pct);
+    const sub = r.items.reduce((s, i) => s + i.cents, 0) / 100;
+    r.svc = Math.round(sub * pct) / 100;
+    save(); render();
+    document.querySelectorAll("#svc-btns button").forEach(b => b.classList.toggle("on", b === btn));
+  };
+});
+document.querySelectorAll("#gst-btns button").forEach(btn => {
+  btn.onclick = () => {
+    const r = active(); if (!r) return;
+    const pct = parseFloat(btn.dataset.pct);
+    // GST is conventionally charged on food + service charge
+    const base = r.items.reduce((s, i) => s + i.cents, 0) / 100 + (r.svc || 0);
+    r.gst = Math.round(base * pct) / 100;
+    save(); render();
+    document.querySelectorAll("#gst-btns button").forEach(b => b.classList.toggle("on", b === btn));
+  };
+});
+$("reset-btn").onclick = async () => {
+  const pick = await askChoice(
+    "Clear all bills in this group? Names are kept, and your other groups are not affected.",
+    [{ label: "Clear bills", cls: "primary", value: "yes" }, { label: "Cancel", cls: "ghost", value: "no" }]);
+  if (pick !== "yes") return;
+  state = { people: state.people, receipts: [], activeId: null, ...(state.name ? { name: state.name } : {}) };
+  save(); render();
+  $("status").textContent = "";
+};
+
+/* ---------- sync code UI ---------- */
+// groups this phone has used: [{code, label, at}] — lets you hop between dinners/trips
+function loadGroups() { try { return JSON.parse(localStorage.getItem("rs-groups")) || []; } catch (e) { return []; } }
+function saveGroups(g) { try { localStorage.setItem("rs-groups", JSON.stringify(g.slice(0, 20))); } catch (e) {} }
+function groupLabel() {
+  if (state.name && state.name.trim()) return state.name.trim();  // a name set by anyone in the group (synced)
+  const names = state.people.map(p => p.name);
+  if (names.length) return names.slice(0, 3).join(", ") + (names.length > 3 ? ` +${names.length - 3}` : "");
+  if (state.receipts.length) return state.receipts[0].name;
+  return "empty";
+}
+function touchGroup() {
+  const code = getSpace();
+  const groups = loadGroups().filter(g => g.code !== code);
+  groups.unshift({ code, label: groupLabel(), at: Date.now() });
+  saveGroups(groups);
+}
+function renderSpace() {
+  $("space-code").textContent = getSpace();
+  let prev = null;
+  try { prev = localStorage.getItem("rs-prev-space"); } catch (e) {}
+  const back = $("back-space");
+  back.hidden = !prev || prev === getSpace();
+  if (!back.hidden) back.textContent = `← switch back to ${prev}`;
+  touchGroup();
+  const row = $("groups-row");
+  row.innerHTML = "";
+  loadGroups().forEach(g => {
+    const c = document.createElement("div");
+    const on = g.code === getSpace();
+    c.className = "group-chip" + (on ? " on" : "");
+    c.innerHTML = `<span class="g-label">${escapeHtml(g.label)}</span><span class="g-code">${on ? "current · " : ""}${escapeHtml(g.code)}</span>`
+      + (on ? `<span class="g-edit" title="rename group">✎</span>` : "")
+      + `<span class="g-x" title="delete group">✕</span>`;
+    c.onclick = (e) => {
+      if (e.target.classList.contains("g-x")) deleteGroup(g.code, g.label);
+      else if (e.target.classList.contains("g-edit") || on) openRename();
+      else joinSpace(g.code, { quiet: true });
+    };
+    row.appendChild(c);
+  });
+}
+// rename the current group — the name is stored with the bills, so everyone on this code sees it
+function openRename() {
+  const f = $("rename-form"), inp = $("rename-input");
+  inp.value = (state.name || "").trim();
+  f.hidden = false;
+  inp.focus(); inp.select();
+}
+$("rename-form").onsubmit = (e) => {
+  e.preventDefault();
+  const name = $("rename-input").value.trim().slice(0, 30);
+  if (name) state.name = name; else delete state.name;
+  $("rename-form").hidden = true;
+  save(); render();
+  setSync(name ? `group named “${name}” — everyone on this code will see it` : "group name cleared");
+};
+$("rename-cancel").onclick = () => { $("rename-form").hidden = true; };
+async function deleteGroup(code, label) {
+  const pick = await askChoice(
+    `Delete group “${label}” (${code})?`,
+    [
+      { label: "Remove from this phone only", cls: "primary", value: "local" },
+      { label: "Delete for everyone (erase shared copy too)", cls: "ghost", value: "all" },
+      { label: "Cancel", cls: "ghost", value: "cancel" },
+    ]);
+  if (pick === "cancel") return;
+  if (pick === "all") {
+    try { await fetch(api("/api/state?space=" + await spaceId(code)), { method: "DELETE", headers: pinHeaders() }); } catch (e) {}
+  }
+  saveGroups(loadGroups().filter(g => g.code !== code));
+  try { if (localStorage.getItem("rs-prev-space") === code) localStorage.removeItem("rs-prev-space"); } catch (e) {}
+  if (code === getSpace()) {
+    // we were on it — move to the next group on this phone, or start a fresh one
+    const next = loadGroups()[0];
+    state = { people: [], receipts: [], activeId: null };
+    try { localStorage.setItem("receipt-split", JSON.stringify(state)); } catch (e) {}
+    if (next) {
+      try { localStorage.setItem("rs-space", next.code); } catch (e) {}
+      render(); await pullState();
+    } else {
+      try { localStorage.setItem("rs-space", genSpace()); } catch (e) {}
+      render();
+    }
+  } else {
+    renderSpace();
+  }
+  setSync(pick === "all" ? `deleted ${code} for everyone` : `removed ${code} from this phone`);
+}
+function newGroup() {
+  try { localStorage.setItem("rs-prev-space", getSpace()); localStorage.setItem("rs-space", genSpace()); } catch (e) {}
+  state = { people: [], receipts: [], activeId: null };
+  try { localStorage.setItem("receipt-split", JSON.stringify(state)); } catch (e) {}
+  render();
+  setSync("new group — add names to start");
+  $("status").classList.remove("error");
+  $("status").textContent = `New group on code ${getSpace()}. Your previous group is still under its own code.`;
+}
+$("new-group").onclick = newGroup;
+$("back-space").onclick = () => {
+  let prev = null;
+  try { prev = localStorage.getItem("rs-prev-space"); } catch (e) {}
+  if (prev) joinSpace(prev);
+};
+$("copy-space").onclick = async () => {
+  const code = getSpace();
+  try {
+    await navigator.clipboard.writeText(code);
+    $("copy-space").textContent = "copied ✓";
+  } catch (e) {
+    const range = document.createRange();
+    range.selectNodeContents($("space-code"));
+    const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+    $("copy-space").textContent = "selected — long-press to copy";
+  }
+  setTimeout(() => { $("copy-space").textContent = "copy"; }, 2500);
+};
+// a link that joins the opener to this phone's sync code (after the PIN)
+function joinLink(code) {
+  return `${location.origin}${location.pathname}?join=${encodeURIComponent(code || getSpace())}`;
+}
+$("share-space").onclick = async () => {
+  const url = joinLink();
+  if (navigator.share) {
+    try { await navigator.share({ title: "Receipt Split", text: "Join my bill split", url }); return; }
+    catch (e) { if (e && e.name === "AbortError") return; }
+  }
+  try { await navigator.clipboard.writeText(url); setSync("join link copied — paste it to your friends ✓"); }
+  catch (e) { setSync(url, false); }
+};
+// in-page choice (pop-up dialogs are unreliable inside installed apps)
+function askChoice(message, options) {
+  return new Promise(resolve => {
+    const sheet = $("choice-sheet"), btns = $("choice-btns");
+    $("choice-msg").textContent = message;
+    btns.innerHTML = "";
+    options.forEach(o => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = o.cls || "ghost"; b.textContent = o.label;
+      b.onclick = () => { sheet.hidden = true; resolve(o.value); };
+      btns.appendChild(b);
+    });
+    sheet.hidden = false;
+  });
+}
+// combine two data sets: people matched by name, receipts added if not already there
+function mergeStates(mine, theirs) {
+  const out = { people: [...theirs.people], receipts: [...theirs.receipts], activeId: theirs.activeId || null };
+  if (theirs.name || mine.name) out.name = theirs.name || mine.name;
+  const idMap = {};
+  mine.people.forEach(p => {
+    const match = out.people.find(q => q.name.trim().toLowerCase() === p.name.trim().toLowerCase());
+    if (match) idMap[p.id] = match.id;
+    else { out.people.push({ ...p, color: COLORS[out.people.length % COLORS.length] }); idMap[p.id] = p.id; }
+  });
+  mine.receipts.forEach(r => {
+    if (out.receipts.some(x => x.id === r.id)) return;
+    out.receipts.push({
+      ...r,
+      payerId: r.payerId ? (idMap[r.payerId] || r.payerId) : null,
+      items: r.items.map(it => ({ ...it, assigned: it.assigned.map(a => idMap[a] || a) })),
+    });
+  });
+  if (!out.receipts.some(r => r.id === out.activeId)) out.activeId = out.receipts.length ? out.receipts[0].id : null;
+  return out;
+}
+async function joinSpace(code, opts = {}) {
+  code = (code || "").trim().toUpperCase();
+  if (!/^[A-Z0-9][A-Z0-9-]{3,39}$/.test(code)) { setSync("a code looks like ABCD-EFGH-JKLM", true); return; }
+  if (code === getSpace()) { setSync("you're already on that code", false); return; }
+  // look at what that code holds before switching
+  let srv = null;
+  try { srv = await fetchSpace(code); } catch (e) {}
+  const srvHasData = !!(srv && Array.isArray(srv.receipts) && (srv.receipts.length || (srv.people || []).length || srv.name));
+  const localHasData = !!(state.receipts.length || state.people.length);
+  let mode = "replace";
+  const mine = opts.quiet || loadGroups().some(g => g.code === code);  // my own group: switch without asking
+  if (srvHasData && localHasData && !mine) {
+    const names = (srv.people || []).map(p => p.name).join(", ") || "no names yet";
+    mode = await askChoice(
+      `Code ${code} has its own bills (${names}). Switch to it? Your own bills stay private under your current code, ${getSpace()}, and you can switch back any time.`,
+      [
+        { label: "Switch to their code", cls: "primary", value: "replace" },
+        { label: "Merge my bills into theirs (they'll see mine)", cls: "ghost", value: "merge" },
+        { label: "Cancel", cls: "ghost", value: "cancel" },
+      ]);
+    if (mode === "cancel") { setSync("join cancelled"); return; }
+  }
+  try { localStorage.setItem("rs-prev-space", getSpace()); localStorage.setItem("rs-space", code); } catch (e) {}
+  if (srvHasData && mode === "merge") {
+    state = mergeStates(state, srv);
+    save();  // pushes the merged set to the Mac under the new code
+    render();
+    setSync(`merged into ${code} ✓`);
+  } else if (srvHasData) {
+    state = srv;
+    try { localStorage.setItem("receipt-split", JSON.stringify(state)); } catch (e) {}
+    render();
+    setSync(`joined ${code} ✓`);
+  } else {
+    save();  // empty code: carry this phone's bills over to it
+    setSync(`your bills now live under ${code} ✓`);
+  }
+  $("join-input").value = "";
+  renderSpace();
+  pingUsage("join");
+  $("status").classList.remove("error");
+  $("status").textContent = `Now sharing code ${code} · people: ${state.people.map(p => p.name).join(", ") || "none yet"}`;
+}
+$("join-btn").onclick = () => joinSpace($("join-input").value);
+$("join-input").onkeydown = (e) => { if (e.key === "Enter") joinSpace(e.target.value); };
+
+/* ---------- PIN gate ---------- */
+async function verifyPin(pin) {
+  const res = await fetch(api("/api/check-pin"), { headers: { "X-Access-Pin": pin } });
+  return res.ok;
+}
+// anonymous usage ping: no names, no bills — just "an app open happened" with
+// installed-vs-browser and the group's hashed id (what the Mac already sees)
+function pingUsage(t) {
+  try {
+    const installed = (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+    if (!API_BASE) return;
+    spaceId(getSpace()).then(id => fetch(api("/api/ping"), {
+      method: "POST", keepalive: true,
+      headers: { ...pinHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ t, mode: installed ? "installed" : "browser", group: id }),
+    })).catch(() => {});
+  } catch (e) {}
+}
+async function startApp() {
+  load();
+  render();
+  renderSpace();
+  pingUsage("open");
+  // opened from a friend's share link? join their code once, then drop it from the URL
+  const join = (new URLSearchParams(location.search).get("join") || "").trim().toUpperCase();
+  if (join) {
+    history.replaceState(null, "", location.pathname);
+    if (join === getSpace()) pullState();
+    else await joinSpace(join);
+    return;
+  }
+  pullState();
+}
+async function bootWithGate() {
+  let needsPin = false;
+  try {
+    if (API_BASE) {
+      const r = await fetch(api("/api/needs-pin"));
+      needsPin = (await r.json()).needs_pin;
+    }
+  } catch (e) {}
+  if (!needsPin) { startApp(); return; }
+
+  // already have a valid stored PIN?
+  const stored = localStorage.getItem("rs-pin");
+  if (stored && await verifyPin(stored)) { startApp(); return; }
+
+  // show the gate
+  const gate = $("pin-gate");
+  gate.style.display = "flex";
+  const input = $("pin-input");
+  const err = $("pin-error");
+  input.focus();
+  const submit = async () => {
+    const pin = input.value.trim();
+    if (!pin) return;
+    err.textContent = "Checking…";
+    if (await verifyPin(pin)) {
+      localStorage.setItem("rs-pin", pin);
+      gate.style.display = "none";
+      startApp();
+    } else {
+      err.textContent = "Wrong PIN — try again.";
+      input.value = "";
+      input.focus();
+    }
+  };
+  $("pin-submit").onclick = submit;
+  input.onkeydown = (e) => { if (e.key === "Enter") submit(); };
+}
+
+bootWithGate();
+
+// register service worker for installable PWA (needs https or localhost)
+if ("serviceWorker" in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+</script>
+</body>
+</html>
