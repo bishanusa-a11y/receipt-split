@@ -800,10 +800,19 @@ function parseLines(lines) {
     if (line && !PRICE_RE.test(line) && i + 1 < lines.length && PRICE_ONLY_RE.test(lines[i + 1])) { merged.push(line + " " + lines[i + 1].trim()); i++; }
     else merged.push(line);
   }
+  // Chinese receipts often print whole-number prices ("38" instead of "38.00") — second
+  // pass only when the decimal pass found no items, and only on lines with real words
+  const PRICE_INT_RE = /([(\-])?\s*(?:\$|¥|￥|RM)?\s*(\d{1,5})\s*(?:元)?\s*$/;
+  const passes = zhMode() ? [PRICE_RE, PRICE_INT_RE] : [PRICE_RE];
+  for (const re of passes) {
+  if (result.items.length) break;
   for (const line of merged) {
-    const m = PRICE_RE.exec(line);
+    const m = re.exec(line);
     if (!m) continue;
-    const price = parseFloat(m[2].replace(/,/g, "") + "." + m[3]) * (m[1] ? -1 : 1);
+    const price = re === PRICE_RE
+      ? parseFloat(m[2].replace(/,/g, "") + "." + m[3]) * (m[1] ? -1 : 1)
+      : parseInt(m[2], 10) * (m[1] ? -1 : 1);
+    if (re === PRICE_INT_RE && (!/[㐀-鿿A-Za-z]{2}/.test(line.slice(0, m.index)) || /\d{4}[-\/.年]|[:：]\d\d/.test(line))) continue;  // dates, times, codes
     let label = line.slice(0, m.index).replace(/^[\s.\-:*$¥￥]+|[\s.\-:*$¥￥]+$/g, "");
     label = label.replace(/(@\s*)?[$¥￥]?\d{1,4}[.,]\d{2}\s*(?:元)?\s*$/, "").replace(/^[\s.\-:*@$¥￥]+|[\s.\-:*@$¥￥]+$/g, "");
     label = label.replace(/[：:]\s*$/, "");
@@ -827,8 +836,10 @@ function parseLines(lines) {
       result.items.push({ name: titleCase(name), quantity: qty, price });
     }
   }
+  }
   return result;
 }
+let lastOcrLines = [];
 async function ocrReceipt(dataUrl, status) {
   const worker = await getOcrWorker(status);
   const canvas = await prepImage(dataUrl);
@@ -836,6 +847,7 @@ async function ocrReceipt(dataUrl, status) {
   const { data } = await worker.recognize(canvas);
   const words = (data.words || []).filter(w => w.text && w.text.trim() && w.confidence > 25);
   const lines = groupRows(words);
+  lastOcrLines = lines;
   console.log("--- OCR lines ---\n" + lines.join("\n"));
   return parseLines(lines);
 }
@@ -853,7 +865,12 @@ async function parseDataUrl(dataUrl) {
     let data;
     try { data = await ocrReceipt(dataUrl, status); }
     catch (e) { throw new Error("Couldn't read the receipt on this phone (the reader needs internet the first time). You can still add items by hand."); }
-    if (!data.items.length) throw new Error("No prices found in the photo — try a sharper, straighter shot, or add items by hand.");
+    if (!data.items.length) {
+      const seen = lastOcrLines.filter(l => l.trim()).slice(0, 14).join("  ·  ");
+      throw new Error("No prices found in the photo — try a sharper, straighter shot, or add items by hand."
+        + (zhMode() ? "" : " Chinese receipt? Tick “中文 Chinese receipt” first.")
+        + (seen ? `\nThe reader saw: ${seen}` : "\nThe reader saw no text at all."));
+    }
     const r = active() || addReceipt();
     if (data.restaurant && (r.name.startsWith("Receipt ") || !r.name)) r.name = data.restaurant;
     for (const item of data.items || []) {
