@@ -142,6 +142,9 @@
 
   /* Receipt actions */
   #photo-actions { display: flex; gap: 10px; }
+  .ocr-lang { display: flex; align-items: center; gap: 8px; margin: 10px 0 2px; font-size: 14px; color: var(--text); cursor: pointer; }
+  .ocr-lang input { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; }
+  .ocr-lang span { color: var(--muted); font-size: 12px; }
   #photo-actions label { flex: 1; text-align: center; }
   #manual-add { width: 100%; margin-top: 10px; }
   label.filebtn {
@@ -337,6 +340,7 @@
         <label class="filebtn" for="gallery-input">🖼️ Gallery</label>
         <input id="gallery-input" type="file" accept="image/*" hidden>
       </div>
+      <label class="ocr-lang"><input type="checkbox" id="ocr-zh"> 中文 Chinese receipt <span>(reads Chinese + English; small one-time download)</span></label>
       <button class="ghost" id="manual-add">+ Add item by hand</button>
       <div id="manual-form" class="sync-join" hidden style="margin-top:8px">
         <input id="manual-name" type="text" placeholder="Item name" autocomplete="off" maxlength="60">
@@ -702,7 +706,10 @@ function computeAll() {
 
 /* ---------- receipt photo: OCR on the phone (Tesseract.js, free, no server) ---------- */
 const TESS_URL = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
-let _tessWorker = null, _tessLoading = null;
+let _tessWorker = null, _tessLoading = null, _tessLangs = "";
+// Chinese receipts: load Simplified + Traditional on top of English (about 3.5 MB more, once)
+const zhMode = () => { try { return localStorage.getItem("rs-ocr-zh") === "1"; } catch (e) { return false; } };
+const ocrLangs = () => zhMode() ? "eng+chi_sim+chi_tra" : "eng";
 function loadScript(src) {
   return new Promise((ok, bad) => {
     if (document.querySelector(`script[src="${src}"]`)) return ok();
@@ -710,12 +717,16 @@ function loadScript(src) {
   });
 }
 async function getOcrWorker(status) {
-  if (_tessWorker) return _tessWorker;
+  const langs = ocrLangs();
+  if (_tessWorker && _tessLangs === langs) return _tessWorker;
+  if (_tessWorker && _tessLangs !== langs) { try { await _tessWorker.terminate(); } catch (e) {} _tessWorker = null; _tessLoading = null; }
   if (!_tessLoading) _tessLoading = (async () => {
     status.textContent = "Loading the receipt reader (first time only, a few MB)…";
     await loadScript(TESS_URL);
-    const w = await Tesseract.createWorker("eng", 1, {
-      langPath: "https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int",
+    _tessLangs = langs;
+    const w = await Tesseract.createWorker(langs, 1, {
+      // English alone: the accurate model; with Chinese: the compact models so the one-time download stays ~6 MB
+      langPath: langs === "eng" ? "https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int" : "https://tessdata.projectnaptha.com/4.0.0_fast",
       logger: (m) => {
         if (m.status === "loading language traineddata" && m.progress < 1) status.textContent = `Downloading reader… ${Math.round(m.progress * 100)}%`;
         else if (m.status === "recognizing text") status.textContent = `Reading the receipt… ${Math.round(m.progress * 100)}%`;
@@ -765,19 +776,22 @@ function groupRows(words) {
   });
   return rows.map(r => r.parts.sort((a, b) => a.bbox.x0 - b.bbox.x0).map(w => w.text).join(" "));
 }
-const PRICE_RE = /([(\-])?\s*\$?\s*(\d{1,3}(?:,\d{3})*|\d{1,4})[.,](\d{2})\s*\)?\s*[A-Za-z*#]?\s*$/;
-const QTY_RE = /^(\d{1,2})\s*[xX]?\s+(.+)$/;
-const SKIP_RE = /^(cash|change|visa|master(card)?|amex|nets|paynow|tender(ed)?|balance|rounding|invoice|receipt|cashier|order|deposit)\b/i;
-const PRICE_ONLY_RE = /^\s*[(\-]?\s*\$?\s*\d{1,4}[.,]\d{2}\s*\)?\s*[A-Za-z*#]?\s*$/;
-const SUBTOTAL_RE = /sub\s*-?\s*total|sub\s*ttl/i;
-const SVC_RE = /^(svc|sve|svo|srv|serv(ice)?|s\.?\s?c\.?)\b/i;  // sve/svo: common OCR misreads of "svc"
-const GST_RE = /\bgst\b|\bvat\b|\btax\b/i;
-const TOTAL_RE = /\btotal\b|amount\s*due|grand/i;
-const DISCOUNT_RE = /disc(ount)?\b|\bless\b|rebate|promo|voucher|member/i;
-const ROUNDING_RE = /round/i;
-const titleCase = (s) => s.toLowerCase().replace(/(^|[\s(\/-])(\S)/g, (m, a, b) => a + b.toUpperCase());
+// prices may be written 12.80, $12.80, ¥12.80, RM12.80 or 12.80元
+const PRICE_RE = /([(\-])?\s*(?:\$|¥|￥|RM|S\$)?\s*(\d{1,3}(?:,\d{3})*|\d{1,4})[.,](\d{2})\s*(?:元)?\s*\)?\s*[A-Za-z*#]?\s*$/;
+const QTY_RE = /^(\d{1,2})\s*[xX×]?\s+(.+)$/;
+const QTY_TAIL_RE = /^(.+?)\s*[xX×]\s*(\d{1,2})$|^(.+?)\s+(\d{1,2})$/;  // "宫保鸡丁 x2" / "宫保鸡丁 2" (column layout)
+const SKIP_RE = /^(cash|change|visa|master(card)?|amex|nets|paynow|tender(ed)?|balance|rounding|invoice|receipt|cashier|order|deposit)\b|^(现金|現金|找零|找赎|找贖|找续|找續|微信|支付宝|支付寶|银联|銀聯|刷卡|信用卡|收银|收銀|发票|發票|单号|單號|桌号|桌號|人数|人數|日期|时间|時間|实收|實收|电话|電話)/i;
+const PRICE_ONLY_RE = /^\s*[(\-]?\s*(?:\$|¥|￥|RM)?\s*\d{1,4}[.,]\d{2}\s*(?:元)?\s*\)?\s*[A-Za-z*#]?\s*$/;
+const SUBTOTAL_RE = /sub\s*-?\s*total|sub\s*ttl|小计|小計/i;
+const SVC_RE = /^(svc|sve|svo|srv|serv(ice)?|s\.?\s?c\.?)\b|服务费|服務費|加一/i;  // sve/svo: common OCR misreads of "svc"
+const GST_RE = /\bgst\b|\bvat\b|\btax\b|消费税|消費稅|增值税|增值稅|税额|稅額|[税稅]$/i;
+const TOTAL_RE = /\btotal\b|amount\s*due|grand|总计|總計|合计|合計|总额|總額|总金额|總金額|应付|應付|应收|應收|实付|實付|总价|總價/i;
+const DISCOUNT_RE = /disc(ount)?\b|\bless\b|rebate|promo|voucher|member|折扣|优惠|優惠|减免|減免|折让|折讓|会员|會員/i;
+const ROUNDING_RE = /round|四舍五入|四捨五入|尾数|尾數|抹零/i;
+const CJK = /[㐀-鿿]/;
+const titleCase = (s) => CJK.test(s) ? s : s.toLowerCase().replace(/(^|[\s(\/-])(\S)/g, (m, a, b) => a + b.toUpperCase());
 function parseLines(lines) {
-  lines = lines.map(l => l.replace(/[|_]+/g, " ").trim()).filter(Boolean);
+  lines = lines.map(l => l.replace(/[|_]+/g, " ").replace(/([㐀-鿿])\s+(?=[㐀-鿿])/g, "$1").trim()).filter(Boolean);
   const result = { restaurant: null, items: [], subtotal: null, service_charge: null, gst: null, discount: null, rounding: null, total: null, engine: "tesseract" };
   if (lines.length) result.restaurant = PRICE_RE.test(lines[0]) ? null : lines[0].slice(0, 40);
   const merged = [];
@@ -790,8 +804,9 @@ function parseLines(lines) {
     const m = PRICE_RE.exec(line);
     if (!m) continue;
     const price = parseFloat(m[2].replace(/,/g, "") + "." + m[3]) * (m[1] ? -1 : 1);
-    let label = line.slice(0, m.index).replace(/^[\s.\-:*$]+|[\s.\-:*$]+$/g, "");
-    label = label.replace(/(@\s*)?\$?\d{1,4}[.,]\d{2}\s*$/, "").replace(/^[\s.\-:*@$]+|[\s.\-:*@$]+$/g, "");
+    let label = line.slice(0, m.index).replace(/^[\s.\-:*$¥￥]+|[\s.\-:*$¥￥]+$/g, "");
+    label = label.replace(/(@\s*)?[$¥￥]?\d{1,4}[.,]\d{2}\s*(?:元)?\s*$/, "").replace(/^[\s.\-:*@$¥￥]+|[\s.\-:*@$¥￥]+$/g, "");
+    label = label.replace(/[：:]\s*$/, "");
     if (!label) continue;
     if (SUBTOTAL_RE.test(label)) result.subtotal = price;
     else if (SVC_RE.test(label) && label.length < 24) result.service_charge = price;
@@ -804,6 +819,11 @@ function parseLines(lines) {
       let qty = 1, name = label;
       const qm = QTY_RE.exec(label);
       if (qm) { qty = parseInt(qm[1], 10); name = qm[2].trim(); }
+      else if (CJK.test(label)) {
+        const tm = QTY_TAIL_RE.exec(label);  // Chinese receipts list name · qty · unit price · amount
+        if (tm) { name = (tm[1] || tm[3]).trim(); qty = parseInt(tm[2] || tm[4], 10) || 1; }
+      }
+      if (!name || qty < 1) continue;
       result.items.push({ name: titleCase(name), quantity: qty, price });
     }
   }
@@ -1196,6 +1216,8 @@ $("photo-input").onchange = (e) => {
   if (e.target.files[0]) handlePhoto(e.target.files[0]);
   e.target.value = "";
 };
+$("ocr-zh").checked = zhMode();
+$("ocr-zh").onchange = (e) => { try { localStorage.setItem("rs-ocr-zh", e.target.checked ? "1" : "0"); } catch (err) {} };
 $("gallery-input").onchange = (e) => {
   if (e.target.files[0]) handlePhoto(e.target.files[0]);
   e.target.value = "";
