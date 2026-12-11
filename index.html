@@ -392,7 +392,19 @@
         </div>
       </div>
     </div>
-    <div class="share-note" style="margin-top:8px">Leave at 0 for anything the restaurant doesn't apply. GST % is computed on food + service charge. Discounts and rounding are shared in the same proportion as the food.</div>
+    <div class="tt-row" style="margin-top:12px">
+      <div class="tt-field">
+        <label for="fee-input">Card / other fee</label>
+        <input id="fee-input" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
+        <div class="tip-btns" id="fee-btns">
+          <button data-pct="3">3%</button>
+          <button data-pct="2">2%</button>
+          <button data-pct="0">none</button>
+        </div>
+      </div>
+      <div class="tt-field"></div>
+    </div>
+    <div class="share-note" style="margin-top:8px">Leave at 0 for anything the restaurant doesn't apply. GST % is computed on food + service charge; card fee % on the bill after GST and discount. Fees, discounts and rounding are shared in the same proportion as the food.</div>
     <div id="receipt-check"></div>
   </section>
 
@@ -642,8 +654,9 @@ function receiptTotals(r) {
   const gstCents = Math.round((r.gst || 0) * 100);
   const discCents = Math.round((r.disc || 0) * 100);
   const roundCents = Math.round((r.round || 0) * 100);
-  // net add-ons: charges minus discount, plus signed rounding — may be negative
-  const extrasTotal = svcCents + gstCents - discCents + roundCents;
+  const feeCents = Math.round((r.fee || 0) * 100);
+  // net add-ons: charges + card fee minus discount, plus signed rounding — may be negative
+  const extrasTotal = svcCents + gstCents + feeCents - discCents + roundCents;
   const extras = {};
   let extrasAssigned = 0;
   const order = state.people.map(p => p.id);
@@ -788,11 +801,12 @@ const GST_RE = /\bgst\b|\bvat\b|\btax\b|消费税|消費稅|增值税|增值稅|
 const TOTAL_RE = /\btotal\b|amount\s*due|grand|总计|總計|合计|合計|总额|總額|总金额|總金額|应付|應付|应收|應收|实付|實付|总价|總價/i;
 const DISCOUNT_RE = /disc(ount)?\b|\bless\b|rebate|promo|voucher|member|折扣|优惠|優惠|减免|減免|折让|折讓|会员|會員/i;
 const ROUNDING_RE = /round|四舍五入|四捨五入|尾数|尾數|抹零/i;
+const FEE_RE = /surcharge|(card|cc|credit|bank|admin|processing|platform|delivery|packing|takeaway|take-away)\s*(fee|charge)|\bfee\b|手续费|手續費|附加费|附加費|配送费|配送費|包装费|包裝費/i;
 const CJK = /[㐀-鿿]/;
 const titleCase = (s) => CJK.test(s) ? s : s.toLowerCase().replace(/(^|[\s(\/-])(\S)/g, (m, a, b) => a + b.toUpperCase());
 function parseLines(lines) {
   lines = lines.map(l => l.replace(/[|_]+/g, " ").replace(/([㐀-鿿])\s+(?=[㐀-鿿])/g, "$1").trim()).filter(Boolean);
-  const result = { restaurant: null, items: [], subtotal: null, service_charge: null, gst: null, discount: null, rounding: null, total: null, engine: "tesseract" };
+  const result = { restaurant: null, items: [], subtotal: null, service_charge: null, gst: null, discount: null, rounding: null, fee: null, total: null, engine: "tesseract" };
   if (lines.length) result.restaurant = PRICE_RE.test(lines[0]) ? null : lines[0].slice(0, 40);
   const merged = [];
   for (let i = 0; i < lines.length; i++) {
@@ -821,6 +835,7 @@ function parseLines(lines) {
     else if (SVC_RE.test(label) && label.length < 24) result.service_charge = price;
     else if (GST_RE.test(label)) result.gst = price;
     else if (ROUNDING_RE.test(label) && label.length < 24) result.rounding = price;
+    else if (FEE_RE.test(label) && label.length < 32) result.fee = (result.fee || 0) + Math.abs(price);  // card surcharge etc. — before SKIP so "Visa surcharge" isn't dropped
     else if (DISCOUNT_RE.test(label) && label.length < 32) result.discount = (result.discount || 0) + Math.abs(price);
     else if (TOTAL_RE.test(label)) result.total = price;
     else if (SKIP_RE.test(label)) continue;
@@ -881,6 +896,7 @@ async function parseDataUrl(dataUrl) {
     if (data.gst != null) r.gst = data.gst;
     if (data.discount != null) r.disc = data.discount;
     if (data.rounding != null) r.round = data.rounding;
+    if (data.fee != null) r.fee = data.fee;
     if (data.total != null) r.printedTotal = data.total;
     save(); render();
     status.textContent = `Found ${data.items.length} items${data.restaurant ? " from " + data.restaurant : ""}. Check prices, then tap names on each item.`;
@@ -1096,7 +1112,7 @@ function render() {
   // service charge & GST of active receipt
   $("tt-card").hidden = !r || r.items.length === 0;
   if (r) {
-    const fields = [["svc-input", r.svc], ["gst-input", r.gst], ["disc-input", r.disc], ["round-input", r.round]];
+    const fields = [["svc-input", r.svc], ["gst-input", r.gst], ["disc-input", r.disc], ["round-input", r.round], ["fee-input", r.fee]];
     for (const [id, val] of fields) {
       const el = $(id);
       if (document.activeElement !== el) el.value = val != null ? val.toFixed(2) : "";
@@ -1105,12 +1121,14 @@ function render() {
     const itemsAll = r.items.reduce((s, i) => s + i.cents, 0);
     const svcC = Math.round((r.svc || 0) * 100), gstC = Math.round((r.gst || 0) * 100);
     const discC = Math.round((r.disc || 0) * 100), roundC = Math.round((r.round || 0) * 100);
-    const computed = itemsAll + svcC + gstC - discC + roundC;
+    const feeC = Math.round((r.fee || 0) * 100);
+    const computed = itemsAll + svcC + gstC + feeC - discC + roundC;
     const cur = r.cur || "$";
     const chk = $("receipt-check");
     let html = `This receipt: items ${fmt(itemsAll, cur)}`;
     if (svcC) html += ` + service ${fmt(svcC, cur)}`;
     if (gstC) html += ` + GST ${fmt(gstC, cur)}`;
+    if (feeC) html += ` + fee ${fmt(feeC, cur)}`;
     if (discC) html += ` − discount ${fmt(discC, cur)}`;
     if (roundC) html += ` ${roundC > 0 ? "+" : "−"} rounding ${fmt(Math.abs(roundC), cur)}`;
     html += ` = <b>${fmt(computed, cur)}</b>`;
@@ -1288,6 +1306,22 @@ $("round-input").onchange = (e) => {
   r.round = parseFloat(e.target.value) || 0; save(); render();
   document.querySelectorAll("#round-btns button").forEach(b => b.classList.remove("on"));
 };
+$("fee-input").onchange = (e) => {
+  const r = active(); if (!r) return;
+  r.fee = Math.abs(parseFloat(e.target.value) || 0); save(); render();
+  document.querySelectorAll("#fee-btns button").forEach(b => b.classList.remove("on"));
+};
+document.querySelectorAll("#fee-btns button").forEach(btn => {
+  btn.onclick = () => {
+    const r = active(); if (!r) return;
+    const pct = parseFloat(btn.dataset.pct);
+    // card surcharges are charged on the amount actually paid: food + service + GST − discount
+    const base = r.items.reduce((s, i) => s + i.cents, 0) / 100 + (r.svc || 0) + (r.gst || 0) - (r.disc || 0);
+    r.fee = Math.max(0, Math.round(base * pct) / 100);
+    save(); render();
+    document.querySelectorAll("#fee-btns button").forEach(b => b.classList.toggle("on", b === btn));
+  };
+});
 document.querySelectorAll("#round-btns button").forEach(btn => {
   btn.onclick = () => {
     const r = active(); if (!r) return;
@@ -1296,7 +1330,7 @@ document.querySelectorAll("#round-btns button").forEach(btn => {
     } else {
       // adjust so the bill total lands on the nearest 5 cents
       const base = r.items.reduce((s, i) => s + i.cents, 0)
-        + Math.round((r.svc || 0) * 100) + Math.round((r.gst || 0) * 100)
+        + Math.round((r.svc || 0) * 100) + Math.round((r.gst || 0) * 100) + Math.round((r.fee || 0) * 100)
         - Math.round((r.disc || 0) * 100);
       r.round = (Math.round(base / 5) * 5 - base) / 100;
     }
